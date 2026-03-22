@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DeepSesh — AI Pair Programming Session Tracker</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0f0f14; color: #e0e0e0; min-height: 100vh; }
+        .container { max-width: 900px; margin: 0 auto; padding: 2rem; }
+        header { text-align: center; margin-bottom: 2rem; }
+        h1 { font-size: 2rem; font-weight: 700; color: #7c6fef; margin-bottom: 0.5rem; }
+        .tagline { color: #888; font-size: 0.95rem; }
+        .card { background: #1a1a24; border: 1px solid #2a2a3a; border-radius: 12px; padding: 1.5rem; margin-bottom: 1rem; }
+        .session-list { display: flex; flex-direction: column; gap: 0.75rem; }
+        .session-item { background: #1a1a24; border: 1px solid #2a2a3a; border-radius: 8px; padding: 1rem; display: flex; justify-content: space-between; align-items: center; cursor: pointer; transition: border-color 0.2s; }
+        .session-item:hover { border-color: #7c6fef; }
+        .session-title { font-weight: 600; color: #fff; }
+        .session-meta { font-size: 0.8rem; color: #666; margin-top: 0.25rem; }
+        .session-summary { font-size: 0.85rem; color: #aaa; margin-top: 0.5rem; white-space: pre-wrap; }
+        .btn { background: #7c6fef; color: #fff; border: none; border-radius: 8px; padding: 0.6rem 1.2rem; font-size: 0.9rem; cursor: pointer; transition: background 0.2s; }
+        .btn:hover { background: #6b5fd9; }
+        .btn:disabled { background: #3a3a4a; cursor: not-allowed; }
+        .btn-secondary { background: #2a2a3a; }
+        .btn-secondary:hover { background: #3a3a4a; }
+        input, textarea { background: #12121a; border: 1px solid #2a2a3a; border-radius: 8px; color: #e0e0e0; padding: 0.75rem; width: 100%; font-size: 0.9rem; }
+        input:focus, textarea:focus { outline: none; border-color: #7c6fef; }
+        textarea { resize: vertical; min-height: 80px; font-family: inherit; }
+        label { display: block; font-size: 0.85rem; color: #888; margin-bottom: 0.4rem; }
+        .form-group { margin-bottom: 1rem; }
+        .flex { display: flex; gap: 0.5rem; }
+        .flex-between { display: flex; justify-content: space-between; align-items: center; }
+        .event-log { max-height: 300px; overflow-y: auto; background: #12121a; border-radius: 8px; padding: 1rem; margin-top: 1rem; }
+        .event-item { padding: 0.4rem 0; border-bottom: 1px solid #1f1f2e; font-size: 0.85rem; }
+        .event-item:last-child { border-bottom: none; }
+        .event-time { color: #555; font-size: 0.75rem; margin-right: 0.5rem; }
+        .event-type { color: #7c6fef; font-size: 0.75rem; margin-right: 0.5rem; text-transform: uppercase; }
+        .badge { background: #2a2a3a; border-radius: 4px; padding: 0.2rem 0.5rem; font-size: 0.7rem; color: #aaa; }
+        .ai-badge { background: #3d2f6b; color: #b8a6ff; }
+        .empty { text-align: center; color: #555; padding: 3rem; }
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 100; }
+        .modal { background: #1a1a24; border: 1px solid #2a2a3a; border-radius: 16px; padding: 2rem; max-width: 500px; width: 90%; }
+        .modal h2 { margin-bottom: 1rem; color: #fff; }
+        .hidden { display: none; }
+        .toast { position: fixed; bottom: 1.5rem; right: 1.5rem; background: #2a2a3a; border: 1px solid #7c6fef; border-radius: 8px; padding: 0.75rem 1.25rem; font-size: 0.85rem; color: #e0e0e0; z-index: 200; animation: slideIn 0.3s ease; }
+        @keyframes slideIn { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <h1>🧠 DeepSesh</h1>
+        <p class="tagline">AI-powered pair programming session tracker — capture decisions, generate summaries, build a searchable knowledge base.</p>
+    </header>
+
+    <div class="card">
+        <div class="flex-between" style="margin-bottom: 1rem;">
+            <h2 style="font-size: 1.1rem; color: #fff;">Sessions</h2>
+            <button class="btn" onclick="openNewSession()">+ New Session</button>
+        </div>
+        <div id="session-list" class="session-list">
+            <div class="empty">No sessions yet. Start your first coding session!</div>
+        </div>
+    </div>
+</div>
+
+<div id="session-modal" class="modal-overlay hidden">
+    <div class="modal">
+        <h2 id="modal-title">New Session</h2>
+        <div class="form-group">
+            <label>Session Title</label>
+            <input id="session-title" placeholder="e.g., Fixing auth bug, Building checkout flow...">
+        </div>
+        <div id="active-session-ui" class="hidden">
+            <div class="form-group">
+                <label>Add Event</label>
+                <div class="flex">
+                    <input id="event-content" placeholder="What just happened?" onkeydown="if(event.key==='Enter')addEvent()">
+                    <button class="btn" onclick="addEvent()">Log</button>
+                </div>
+            </div>
+            <div id="event-log" class="event-log"></div>
+            <div class="form-group" style="margin-top: 1rem;">
+                <label>Key Decisions (comma-separated)</label>
+                <input id="key-decisions" placeholder="Used Redis for sessions, Split into 3 microservices...">
+            </div>
+            <div class="form-group">
+                <label>Tags (comma-separated)</label>
+                <input id="session-tags" placeholder="auth, backend, api...">
+            </div>
+            <button id="summarize-btn" class="btn" onclick="summarizeSession()">🪄 AI Summarize</button>
+            <div id="summary-output" style="margin-top: 1rem; background: #12121a; border-radius: 8px; padding: 1rem; white-space: pre-wrap; font-size: 0.85rem; min-height: 60px;"></div>
+        </div>
+        <div class="flex" style="margin-top: 1rem;">
+            <button id="start-btn" class="btn" onclick="startSession()">Start Session</button>
+            <button id="end-btn" class="btn btn-secondary hidden" onclick="endSession()">End Session</button>
+            <button class="btn btn-secondary" onclick="closeModal()" style="margin-left: auto;">Close</button>
+        </div>
+    </div>
+</div>
+
+<script>
+let currentSession = null;
+let events = [];
+
+async function loadSessions() {
+    const res = await fetch('/api/sessions');
+    const sessions = await res.json();
+    const list = document.getElementById('session-list');
+    if (!sessions.length) {
+        list.innerHTML = '<div class="empty">No sessions yet. Start your first coding session!</div>';
+        return;
+    }
+    list.innerHTML = sessions.map(s => `
+        <div class="session-item" onclick="openSession(${s.id})">
+            <div>
+                <div class="session-title">${s.title}</div>
+                <div class="session-meta">${s.started_at}${s.ended_at ? ' → ' + s.ended_at : ' (active)'}</div>
+                ${s.tags ? `<div style="margin-top:0.3rem">${s.tags.split(',').map(t => `<span class="badge">${t.trim()}</span>`).join(' ')}</div>` : ''}
+                ${s.summary ? `<div class="session-summary">${s.summary.substring(0, 120)}${s.summary.length > 120 ? '...' : ''}</div>` : ''}
+            </div>
+            <span class="badge">${s.ended_at ? '✓ Done' : '● Live'}</span>
+        </div>
+    `).join('');
+}
+
+async function openNewSession() {
+    currentSession = null;
+    events = [];
+    document.getElementById('modal-title').textContent = 'New Session';
+    document.getElementById('session-title').value = '';
+    document.getElementById('session-title').disabled = false;
+    document.getElementById('start-btn').classList.remove('hidden');
+    document.getElementById('end-btn').classList.add('hidden');
+    document.getElementById('active-session-ui').classList.add('hidden');
+    document.getElementById('summary-output').textContent = '';
+    document.getElementById('session-modal').classList.remove('hidden');
+}
+
+async function openSession(id) {
+    const res = await fetch(`/api/sessions/${id}`);
+    const data = await res.json();
+    currentSession = data.session;
+    events = data.events;
+    document.getElementById('modal-title').textContent = currentSession.title;
+    document.getElementById('session-title').value = currentSession.title;
+    document.getElementById('session-title').disabled = true;
+    document.getElementById('start-btn').classList.add('hidden');
+    document.getElementById('end-btn').classList.remove('hidden');
+    document.getElementById('active-session-ui').classList.remove('hidden');
+    document.getElementById('key-decisions').value = currentSession.key_decisions || '';
+    document.getElementById('session-tags').value = currentSession.tags || '';
+    document.getElementById('summary-output').textContent = currentSession.summary || 'No summary yet.';
+    renderEvents();
+    document.getElementById('session-modal').classList.remove('hidden');
+}
+
+function renderEvents() {
+    const log = document.getElementById('event-log');
+    log.innerHTML = events.map(e => `
+        <div class="event-item">
+            <span class="event-time">${new Date(e.timestamp).toLocaleTimeString()}</span>
+            <span class="event-type">${e.event_type}</span>
+            ${e.content}
+        </div>
+    `).join('') || '<div style="color:#555;text-align:center;padding:1rem;">No events logged yet.</div>';
+    log.scrollTop = log.scrollHeight;
+}
+
+async function startSession() {
+    const title = document.getElementById('session-title').value.trim() || 'Untitled Session';
+    const res = await fetch('/api/sessions', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ title })
+    });
+    currentSession = await res.json();
+    document.getElementById('start-btn').classList.add('hidden');
+    document.getElementById('end-btn').classList.remove('hidden');
+    document.getElementById('active-session-ui').classList.remove('hidden');
+    document.getElementById('session-title').disabled = true;
+    showToast('Session started!');
+}
+
+async function addEvent() {
+    if (!currentSession) return;
+    const content = document.getElementById('event-content').value.trim();
+    if (!content) return;
+    await fetch(`/api/sessions/${currentSession.id}/events`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ event_type: 'log', content })
+    });
+    events.push({ event_type: 'log', content, timestamp: new Date().toISOString() });
+    document.getElementById('event-content').value = '';
+    renderEvents();
+}
+
+async function endSession() {
+    if (!currentSession) return;
+    await fetch(`/api/sessions/${currentSession.id}/end`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            key_decisions: document.getElementById('key-decisions').value,
+            tags: document.getElementById('session-tags').value
+        })
+    });
+    showToast('Session ended!');
+    closeModal();
+    loadSessions();
+}
+
+async function summarizeSession() {
+    if (!currentSession) return;
+    const btn = document.getElementById('summarize-btn');
+    btn.disabled = true;
+    btn.textContent = '🪄 Summarizing...';
+    document.getElementById('summary-output').textContent = 'Calling AI...';
+    try {
+        const res = await fetch(`/api/sessions/${currentSession.id}/summarize`, { method: 'POST' });
+        const data = await res.json();
+        document.getElementById('summary-output').textContent = data.summary;
+    } catch (e) {
+        document.getElementById('summary-output').textContent = 'Error: ' + e.message;
+    }
+    btn.disabled = false;
+    btn.textContent = '🪄 AI Summarize';
+}
+
+function closeModal() {
+    document.getElementById('session-modal').classList.add('hidden');
+    loadSessions();
+}
+
+function showToast(msg) {
+    const t = document.createElement('div');
+    t.className = 'toast';
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 3000);
+}
+
+loadSessions();
+</script>
+</body>
+</html>
